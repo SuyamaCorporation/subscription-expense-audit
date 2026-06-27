@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>サブスクリプション 支出監査ダッシュボード</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-4xl mx-auto px-4 py-8">
+  <h1 class="text-3xl font-bold text-center text-purple-700 mb-2">サブスクリプション 支出監査</h1>
+  <p class="text-center text-gray-500 mb-6">月次サブスク支出を一括管理・監査</p>
+
+  <!-- Tabs -->
+  <div class="flex border-b mb-6" role="tablist">
+    <button id="tab-dash" role="tab" aria-selected="true" aria-controls="panel-dash"
+      class="px-6 py-2 font-semibold border-b-2 border-purple-600 text-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400"
+      onclick="switchTab('dash')">ダッシュボード</button>
+    <button id="tab-add" role="tab" aria-selected="false" aria-controls="panel-add"
+      class="px-6 py-2 text-gray-500 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-400"
+      onclick="switchTab('add')">追加・編集</button>
+    <button id="tab-budget" role="tab" aria-selected="false" aria-controls="panel-budget"
+      class="px-6 py-2 text-gray-500 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-400"
+      onclick="switchTab('budget')">予算管理</button>
+  </div>
+
+  <!-- Dashboard Panel -->
+  <div id="panel-dash" role="tabpanel" aria-labelledby="tab-dash">
+    <!-- Summary cards -->
+    <div class="grid grid-cols-3 gap-4 mb-6">
+      <div class="bg-white rounded-2xl shadow-sm p-5 text-center">
+        <div class="text-sm text-gray-500 mb-1">月額合計</div>
+        <div class="text-3xl font-bold text-purple-700" id="monthly-total">¥0</div>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm p-5 text-center">
+        <div class="text-sm text-gray-500 mb-1">年額合計</div>
+        <div class="text-3xl font-bold text-indigo-700" id="yearly-total">¥0</div>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm p-5 text-center">
+        <div class="text-sm text-gray-500 mb-1">登録数</div>
+        <div class="text-3xl font-bold text-gray-700" id="service-count">0</div>
+      </div>
+    </div>
+
+    <!-- Budget warning -->
+    <div id="budget-warning" class="hidden bg-red-50 border border-red-300 rounded-xl p-4 mb-4 flex items-center gap-3">
+      <span class="text-2xl">⚠️</span>
+      <div>
+        <div class="font-semibold text-red-700">予算超過！</div>
+        <div id="budget-warning-text" class="text-red-600 text-sm"></div>
+      </div>
+    </div>
+
+    <!-- Review alert -->
+    <div id="review-alert" class="hidden bg-yellow-50 border border-yellow-300 rounded-xl p-4 mb-4 flex items-center gap-3">
+      <span class="text-2xl">💸</span>
+      <div>
+        <div class="font-semibold text-yellow-700">要見直しサービスあり</div>
+        <div id="review-alert-text" class="text-yellow-600 text-sm"></div>
+      </div>
+    </div>
+
+    <!-- Category pie chart -->
+    <div class="bg-white rounded-2xl shadow-sm p-5 mb-6">
+      <h3 class="font-semibold text-gray-700 mb-4">カテゴリ別内訳</h3>
+      <div class="flex items-center gap-6">
+        <canvas id="pie-chart" width="200" height="200" aria-label="カテゴリ別円グラフ" role="img"></canvas>
+        <div id="pie-legend" class="flex-1 space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- Service list -->
+    <div class="bg-white rounded-2xl shadow-sm p-5">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="font-semibold text-gray-700">サービス一覧</h3>
+        <select id="sort-select" class="text-sm border rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-purple-400" onchange="renderDash()" aria-label="並び替え">
+          <option value="freq">使用頻度順</option>
+          <option value="cost-desc">料金高い順</option>
+          <option value="cost-asc">料金安い順</option>
+          <option value="name">名前順</option>
+        </select>
+      </div>
+      <div id="service-list" class="space-y-2"></div>
+      <div id="no-services" class="text-center py-8 text-gray-400">
+        <p>サービスが登録されていません</p>
+        <button onclick="switchTab('add')" class="mt-2 text-purple-600 hover:underline focus:outline-none">追加する →</button>
+      </div>
+    </div>
+
+    <!-- Export -->
+    <div class="mt-4 flex justify-end">
+      <button onclick="exportSummary()" class="px-5 py-2 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 font-semibold focus:outline-none focus:ring-2 focus:ring-gray-400">📋 サマリーをコピー</button>
+    </div>
+    <div id="copy-msg" class="hidden text-right text-sm text-green-600 mt-2">コピーしました！</div>
+  </div>
+
+  <!-- Add/Edit Panel -->
+  <div id="panel-add" role="tabpanel" aria-labelledby="tab-add" class="hidden">
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-6">
+      <h3 class="font-semibold text-gray-700 mb-4" id="form-title">新しいサービスを追加</h3>
+      <div class="grid grid-cols-2 gap-4">
+        <div class="col-span-2">
+          <label for="svc-name" class="block text-sm font-medium text-gray-700 mb-1">サービス名 <span class="text-red-500">*</span></label>
+          <input id="svc-name" type="text" class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400" placeholder="例: Netflix" aria-required="true">
+        </div>
+        <div>
+          <label for="svc-cost" class="block text-sm font-medium text-gray-700 mb-1">月額料金（円） <span class="text-red-500">*</span></label>
+          <input id="svc-cost" type="number" min="0" class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400" placeholder="例: 1490" aria-required="true">
+        </div>
+        <div>
+          <label for="svc-cat" class="block text-sm font-medium text-gray-700 mb-1">カテゴリ</label>
+          <select id="svc-cat" class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400">
+            <option value="動画">動画</option>
+            <option value="音楽">音楽</option>
+            <option value="ビジネス">ビジネス</option>
+            <option value="ゲーム">ゲーム</option>
+            <option value="その他">その他</option>
+          </select>
+        </div>
+        <div>
+          <label for="svc-freq" class="block text-sm font-medium text-gray-700 mb-1">使用頻度</label>
+          <select id="svc-freq" class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400">
+            <option value="毎日">毎日</option>
+            <option value="週1">週1</option>
+            <option value="月1">月1</option>
+            <option value="ほぼ未使用">ほぼ未使用</option>
+          </select>
+        </div>
+        <div class="col-span-2">
+          <label for="svc-memo" class="block text-sm font-medium text-gray-700 mb-1">メモ</label>
+          <input id="svc-memo" type="text" class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400" placeholder="任意のメモ">
+        </div>
+      </div>
+      <input type="hidden" id="edit-id" value="">
+      <div class="flex gap-3 mt-4">
+        <button onclick="saveService()" class="flex-1 py-3 bg-purple-600 text-white font-semibold rounded-xl hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400">保存</button>
+        <button onclick="cancelEdit()" id="cancel-btn" class="hidden px-5 py-3 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-400">キャンセル</button>
+      </div>
+      <p id="form-msg" class="text-center text-sm text-green-600 mt-2 hidden"></p>
+    </div>
+
+    <!-- Existing services -->
+    <div class="bg-white rounded-2xl shadow-sm p-5">
+      <h3 class="font-semibold text-gray-700 mb-3">登録済みサービス</h3>
+      <div id="edit-list" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- Budget Panel -->
+  <div id="panel-budget" role="tabpanel" aria-labelledby="tab-budget" class="hidden">
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-6">
+      <h3 class="font-semibold text-gray-700 mb-4">月額予算設定</h3>
+      <div class="flex gap-3">
+        <input id="budget-input" type="number" min="0" class="flex-1 border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400" placeholder="例: 5000">
+        <button onclick="saveBudget()" class="px-5 py-2 bg-purple-600 text-white font-semibold rounded-xl hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400">設定</button>
+      </div>
+      <div id="budget-status" class="mt-4"></div>
+    </div>
+
+    <!-- Cost-per-use table -->
+    <div class="bg-white rounded-2xl shadow-sm p-5">
+      <h3 class="font-semibold text-gray-700 mb-3">1回あたりコスト分析</h3>
+      <p class="text-xs text-gray-500 mb-3">毎日=月30回 / 週1=月4回 / 月1=月1回 / ほぼ未使用=月0.5回</p>
+      <div id="cpu-table" class="space-y-2"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const FREQ_MAP = {'毎日':30,'週1':4,'月1':1,'ほぼ未使用':0.5};
+const CAT_COLORS = {'動画':'#8b5cf6','音楽':'#06b6d4','ビジネス':'#f59e0b','ゲーム':'#10b981','その他':'#6b7280'};
+
+function loadData() {
+  try { return JSON.parse(localStorage.getItem('subscriptions-v1') || '[]'); } catch(e) { return []; }
+}
+function saveData(d) { localStorage.setItem('subscriptions-v1', JSON.stringify(d)); }
+function loadBudget() { return parseInt(localStorage.getItem('sub-budget-v1') || '0') || 0; }
+function saveBudgetVal(v) { localStorage.setItem('sub-budget-v1', String(v)); }
+
+let editingId = null;
+
+function switchTab(tab) {
+  ['dash','add','budget'].forEach(t => {
+    document.getElementById(`panel-${t}`).classList.add('hidden');
+    const btn = document.getElementById(`tab-${t}`);
+    btn.classList.remove('border-b-2','border-purple-600','text-purple-700');
+    btn.classList.add('text-gray-500');
+    btn.setAttribute('aria-selected','false');
+  });
+  document.getElementById(`panel-${tab}`).classList.remove('hidden');
+  const active = document.getElementById(`tab-${tab}`);
+  active.classList.add('border-b-2','border-purple-600','text-purple-700');
+  active.classList.remove('text-gray-500');
+  active.setAttribute('aria-selected','true');
+  if (tab === 'dash') renderDash();
+  if (tab === 'add') renderEditList();
+  if (tab === 'budget') renderBudget();
+}
+
+function renderDash() {
+  const services = loadData();
+  const sort = document.getElementById('sort-select').value;
+
+  let sorted = [...services];
+  const freqOrder = {'毎日':0,'週1':1,'月1':2,'ほぼ未使用':3};
+  if (sort === 'freq') sorted.sort((a,b)=> freqOrder[a.freq]-freqOrder[b.freq]);
+  else if (sort === 'cost-desc') sorted.sort((a,b)=>b.cost-a.cost);
+  else if (sort === 'cost-asc') sorted.sort((a,b)=>a.cost-b.cost);
+  else sorted.sort((a,b)=>a.name.localeCompare(b.name));
+
+  const monthly = services.reduce((s,c)=>s+c.cost,0);
+  const yearly = monthly * 12;
+  document.getElementById('monthly-total').textContent = `¥${monthly.toLocaleString()}`;
+  document.getElementById('yearly-total').textContent = `¥${yearly.toLocaleString()}`;
+  document.getElementById('service-count').textContent = services.length;
+
+  // Budget warning
+  const budget = loadBudget();
+  const bwEl = document.getElementById('budget-warning');
+  if (budget > 0 && monthly > budget) {
+    bwEl.classList.remove('hidden');
+    document.getElementById('budget-warning-text').textContent = `月額予算 ¥${budget.toLocaleString()} を ¥${(monthly-budget).toLocaleString()} 超過しています。`;
+  } else bwEl.classList.add('hidden');
+
+  // Review alert
+  const unused = services.filter(s=>s.freq==='ほぼ未使用');
+  const raEl = document.getElementById('review-alert');
+  if (unused.length > 0) {
+    raEl.classList.remove('hidden');
+    document.getElementById('review-alert-text').textContent = `${unused.map(s=>s.name).join('、')} (合計 ¥${unused.reduce((s,c)=>s+c.cost,0).toLocaleString()}/月)`;
+  } else raEl.classList.add('hidden');
+
+  // Pie chart
+  drawPieChart(services);
+
+  // Service list
+  const listEl = document.getElementById('service-list');
+  const noEl = document.getElementById('no-services');
+  if (services.length === 0) { listEl.innerHTML=''; noEl.classList.remove('hidden'); return; }
+  noEl.classList.add('hidden');
+  listEl.innerHTML = '';
+  sorted.forEach(s => {
+    const cpu = s.cost / (FREQ_MAP[s.freq] || 1);
+    const isUnused = s.freq === 'ほぼ未使用';
+    const div = document.createElement('div');
+    div.className = `flex items-center justify-between p-3 rounded-xl border ${isUnused ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-transparent'}`;
+    div.innerHTML = `
+      <div class="flex items-center gap-3">
+        <span class="w-2 h-8 rounded-full" style="background:${CAT_COLORS[s.cat]||'#6b7280'}"></span>
+        <div>
+          <div class="font-semibold text-gray-800">${s.name} ${isUnused ? '<span class="text-xs text-red-600 font-normal ml-1">要見直し</span>' : ''}</div>
+          <div class="text-xs text-gray-500">${s.cat} | ${s.freq} | 1回 ¥${cpu.toFixed(0)} | ${s.memo||''}</div>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="font-bold text-gray-800">¥${s.cost.toLocaleString()}<span class="text-xs font-normal text-gray-500">/月</span></div>
+        <div class="text-xs text-gray-500">年 ¥${(s.cost*12).toLocaleString()}</div>
+      </div>
+    `;
+    listEl.appendChild(div);
+  });
+}
+
+function drawPieChart(services) {
+  const canvas = document.getElementById('pie-chart');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,200,200);
+
+  if (services.length === 0) {
+    ctx.fillStyle = '#e5e7eb';
+    ctx.beginPath(); ctx.arc(100,100,90,0,Math.PI*2); ctx.fill();
+    return;
+  }
+
+  const cats = {};
+  services.forEach(s => { cats[s.cat] = (cats[s.cat]||0) + s.cost; });
+  const total = Object.values(cats).reduce((a,b)=>a+b,0);
+  let startAngle = -Math.PI/2;
+  const entries = Object.entries(cats);
+
+  entries.forEach(([cat, val]) => {
+    const slice = (val/total) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(100,100);
+    ctx.arc(100,100,90,startAngle,startAngle+slice);
+    ctx.closePath();
+    ctx.fillStyle = CAT_COLORS[cat]||'#6b7280';
+    ctx.fill();
+    startAngle += slice;
+  });
+
+  // Center hole
+  ctx.beginPath(); ctx.arc(100,100,45,0,Math.PI*2);
+  ctx.fillStyle='white'; ctx.fill();
+
+  // Legend
+  const legendEl = document.getElementById('pie-legend');
+  legendEl.innerHTML = '';
+  entries.sort((a,b)=>b[1]-a[1]).forEach(([cat,val])=>{
+    const pct = Math.round(val/total*100);
+    const div = document.createElement('div');
+    div.className = 'flex items-center gap-2 text-sm';
+    div.innerHTML = `<span class="w-3 h-3 rounded-full flex-shrink-0" style="background:${CAT_COLORS[cat]||'#6b7280'}"></span><span class="text-gray-700">${cat}</span><span class="ml-auto font-semibold text-gray-800">¥${val.toLocaleString()} (${pct}%)</span>`;
+    legendEl.appendChild(div);
+  });
+}
+
+function saveService() {
+  const name = document.getElementById('svc-name').value.trim();
+  const cost = parseInt(document.getElementById('svc-cost').value) || 0;
+  const cat = document.getElementById('svc-cat').value;
+  const freq = document.getElementById('svc-freq').value;
+  const memo = document.getElementById('svc-memo').value.trim();
+  if (!name || cost <= 0) { alert('サービス名と月額料金を入力してください'); return; }
+
+  let services = loadData();
+  if (editingId !== null) {
+    const idx = services.findIndex(s=>s.id===editingId);
+    if (idx>=0) services[idx] = {id:editingId,name,cost,cat,freq,memo};
+    editingId = null;
+  } else {
+    const newId = services.length > 0 ? Math.max(...services.map(s=>s.id))+1 : 1;
+    services.push({id:newId,name,cost,cat,freq,memo});
+  }
+  saveData(services);
+  clearForm();
+  renderEditList();
+  const msg = document.getElementById('form-msg');
+  msg.textContent = '保存しました！'; msg.classList.remove('hidden');
+  setTimeout(()=>msg.classList.add('hidden'),2000);
+}
+
+function clearForm() {
+  document.getElementById('svc-name').value='';
+  document.getElementById('svc-cost').value='';
+  document.getElementById('svc-cat').value='動画';
+  document.getElementById('svc-freq').value='毎日';
+  document.getElementById('svc-memo').value='';
+  document.getElementById('edit-id').value='';
+  document.getElementById('form-title').textContent='新しいサービスを追加';
+  document.getElementById('cancel-btn').classList.add('hidden');
+  editingId = null;
+}
+
+function cancelEdit() { clearForm(); renderEditList(); }
+
+function editService(id) {
+  const s = loadData().find(x=>x.id===id);
+  if (!s) return;
+  editingId = id;
+  document.getElementById('svc-name').value = s.name;
+  document.getElementById('svc-cost').value = s.cost;
+  document.getElementById('svc-cat').value = s.cat;
+  document.getElementById('svc-freq').value = s.freq;
+  document.getElementById('svc-memo').value = s.memo||'';
+  document.getElementById('form-title').textContent = '編集';
+  document.getElementById('cancel-btn').classList.remove('hidden');
+  document.getElementById('svc-name').focus();
+}
+
+function deleteService(id) {
+  if (!confirm('このサービスを削除しますか？')) return;
+  saveData(loadData().filter(s=>s.id!==id));
+  renderEditList();
+}
+
+function renderEditList() {
+  const el = document.getElementById('edit-list');
+  const services = loadData();
+  if (services.length===0) { el.innerHTML='<p class="text-gray-400 text-center py-4">登録なし</p>'; return; }
+  el.innerHTML='';
+  services.forEach(s=>{
+    const div=document.createElement('div');
+    div.className='flex items-center justify-between bg-gray-50 rounded-xl p-3';
+    div.innerHTML=`
+      <div>
+        <span class="font-semibold text-gray-800">${s.name}</span>
+        <span class="text-sm text-gray-500 ml-2">¥${s.cost.toLocaleString()}/月 | ${s.cat} | ${s.freq}</span>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="editService(${s.id})" class="px-3 py-1 text-xs bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-400" aria-label="${s.name}を編集">編集</button>
+        <button onclick="deleteService(${s.id})" class="px-3 py-1 text-xs bg-red-100 text-red-700 rounded-lg hover:bg-red-200 focus:outline-none focus:ring-2 focus:ring-red-400" aria-label="${s.name}を削除">削除</button>
+      </div>
+    `;
+    el.appendChild(div);
+  });
+}
+
+function saveBudget() {
+  const v = parseInt(document.getElementById('budget-input').value)||0;
+  saveBudgetVal(v);
+  renderBudget();
+  renderDash();
+}
+
+function renderBudget() {
+  const budget = loadBudget();
+  const services = loadData();
+  const monthly = services.reduce((s,c)=>s+c.cost,0);
+  document.getElementById('budget-input').value = budget||'';
+
+  const statusEl = document.getElementById('budget-status');
+  if (budget > 0) {
+    const diff = monthly - budget;
+    const pct = Math.round(monthly/budget*100);
+    const color = diff > 0 ? 'text-red-600' : 'text-green-600';
+    const label = diff > 0 ? `超過 ¥${diff.toLocaleString()}` : `余裕 ¥${(-diff).toLocaleString()}`;
+    statusEl.innerHTML = `
+      <div class="space-y-2">
+        <div class="flex justify-between text-sm font-semibold ${color}">
+          <span>${label}</span><span>${pct}% 使用</span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-4">
+          <div class="h-4 rounded-full ${diff>0?'bg-red-500':'bg-green-500'}" style="width:${Math.min(pct,100)}%"></div>
+        </div>
+        <div class="flex justify-between text-xs text-gray-500">
+          <span>月額 ¥${monthly.toLocaleString()}</span>
+          <span>予算 ¥${budget.toLocaleString()}</span>
+        </div>
+      </div>
+    `;
+  } else {
+    statusEl.innerHTML = '<p class="text-gray-400 text-sm">予算未設定</p>';
+  }
+
+  // Cost-per-use table
+  const cpuEl = document.getElementById('cpu-table');
+  cpuEl.innerHTML = '';
+  if (services.length===0) { cpuEl.innerHTML='<p class="text-gray-400 text-center py-4">サービスなし</p>'; return; }
+  const sorted = [...services].sort((a,b)=>{
+    const cpuA = a.cost/(FREQ_MAP[a.freq]||1);
+    const cpuB = b.cost/(FREQ_MAP[b.freq]||1);
+    return cpuB - cpuA;
+  });
+  sorted.forEach(s=>{
+    const cpu = s.cost/(FREQ_MAP[s.freq]||1);
+    const isUnused = s.freq==='ほぼ未使用';
+    const div=document.createElement('div');
+    div.className=`flex justify-between items-center p-3 rounded-xl ${isUnused?'bg-red-50':'bg-gray-50'}`;
+    div.innerHTML=`
+      <div>
+        <span class="font-semibold text-gray-800">${s.name}</span>
+        <span class="text-xs text-gray-500 ml-2">${s.freq}</span>
+      </div>
+      <div class="text-right">
+        <span class="font-bold ${isUnused?'text-red-600':'text-gray-800'}">¥${cpu.toFixed(0)}/回</span>
+        <span class="text-xs text-gray-500 ml-2">(月¥${s.cost.toLocaleString()})</span>
+      </div>
+    `;
+    cpuEl.appendChild(div);
+  });
+}
+
+function exportSummary() {
+  const services = loadData();
+  const monthly = services.reduce((s,c)=>s+c.cost,0);
+  const lines = [
+    `【サブスク支出サマリー ${new Date().toLocaleDateString('ja-JP')}】`,
+    `月額合計: ¥${monthly.toLocaleString()}  年額: ¥${(monthly*12).toLocaleString()}`,
+    '',
+    ...services.map(s=>`・${s.name}: ¥${s.cost.toLocaleString()}/月 [${s.cat}/${s.freq}]${s.freq==='ほぼ未使用'?' ←要見直し':''}`)
+  ];
+  navigator.clipboard.writeText(lines.join('\n')).then(()=>{
+    const m=document.getElementById('copy-msg');
+    m.classList.remove('hidden');
+    setTimeout(()=>m.classList.add('hidden'),2000);
+  }).catch(()=>alert(lines.join('\n')));
+}
+
+renderDash();
+</script>
+</body>
+</html>
